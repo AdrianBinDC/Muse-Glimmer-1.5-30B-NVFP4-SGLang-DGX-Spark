@@ -1,0 +1,12 @@
+bench/
+tune/
+.omp/
+ratchet_eval/
+logs/
+weights/
+AGENTS.md
+*.pid
+.env.local
+__pycache__/
+*.py[cod]
+.venv/
