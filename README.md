@@ -1,12 +1,12 @@
-# Muse Glimmer 1.5 30B NVFP4 on NVIDIA DGX Spark (SGLang + DFlash-2)
+# Muse Glimmer 1.5 30B NVFP4 on [NVIDIA DGX Spark](https://www.nvidia.com/en-us/data-center/dgx-spark/) ([SGLang](https://github.com/sgl-project/sglang) + DFlash-2)
 
-A self-contained, single-command SGLang launch recipe for running
+A self-contained, single-command [SGLang](https://github.com/sgl-project/sglang) launch recipe for running
 [`meta-models/Muse-Glimmer-1.5-30B-NVFP4`](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4)
 with its DFlash-2 speculative drafter
 ([`meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant`](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant))
-on a single **NVIDIA DGX Spark** (GB10, `sm_121`, 121.6 GiB unified memory, arm64).
+on a single **[NVIDIA DGX Spark](https://www.nvidia.com/en-us/data-center/dgx-spark/)** (GB10, `sm_121`, 121.6 GiB unified memory, arm64).
 
-> Unofficial community recipe. Not affiliated with Meta, NVIDIA, or the SGLang project.
+> Unofficial community recipe. Not affiliated with [Meta](https://www.meta.com/), [NVIDIA](https://www.nvidia.com/), or the [SGLang](https://github.com/sgl-project/sglang) project.
 > This repository contains no model weights — it pins the tested container image, checkpoint revisions,
 > and tuned launch parameters.
 
@@ -23,7 +23,7 @@ on a single **NVIDIA DGX Spark** (GB10, `sm_121`, 121.6 GiB unified memory, arm6
 
 ## Verified Concurrency Scaling (`C=1` → `C=8`)
 
-Measured against the shipped default recipe (`DFLASH`, `draft_tokens=8`, `bf16` KV cache, `flashinfer` attention,
+Measured against the shipped default recipe (`DFLASH`, `draft_tokens=8`, `bf16` KV cache, [`flashinfer`](https://github.com/flashinfer-ai/flashinfer) attention,
 `CTX_SIZE=524288`, `PARALLEL=8`, `SGLANG_MEM_FRACTION=0.70`) on coding prompts with 512 output tokens per request,
 `reasoning_effort="low"`, and `temperature=0.0`:
 
@@ -42,20 +42,20 @@ xychart-beta
   bar [53.1, 98.0, 187.0, 289.8]
 ```
 
-**Why these defaults:** On DGX Spark's ~230 GB/s unified memory, reducing DFlash-2 draft tokens from `16` to `8`
+**Why these defaults:** On [DGX Spark](https://www.nvidia.com/en-us/data-center/dgx-spark/)'s ~230 GB/s unified memory, reducing DFlash-2 draft tokens from `16` to `8`
 raised peak multi-stream throughput from `225.0` to **`289.8 tok/s` (+29%)** by cutting wasted verification work
-under batched concurrency, while `bf16` KV cache and the default `flashinfer` attention backend outperformed
-both `triton` and `fp8_e4m3` KV on GB10 (`sm_121`). Logic, tool-calling, and 22.7K-token needle retrieval all passed
+under batched concurrency, while `bf16` KV cache and the default [`flashinfer`](https://github.com/flashinfer-ai/flashinfer) attention backend outperformed
+both [`triton`](https://github.com/openai/triton) and `fp8_e4m3` KV on GB10 (`sm_121`). Logic, tool-calling, and 22.7K-token needle retrieval all passed
 with `0` concurrency errors.
 
 ## Pinned Hardware, Software & Checkpoints
 
 | Component | Tested Value |
 |---|---|
-| Hardware | NVIDIA DGX Spark — GB10 (`sm_121`, 121.6 GiB unified memory, arm64) |
-| Docker image | `lmsysorg/sglang:dev-cu13-muse-glimmer-15` (`sha256:b3bf08e765265b5e5e49a33d1f04e3d335a04dc5b46076f66043c7ab0383e587`) |
-| Target model | `meta-models/Muse-Glimmer-1.5-30B-NVFP4` (rev `10be8b0a`, ~19.8 GB loaded) |
-| Draft model | `meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant` (rev `29586efd`, ~2.3 GB loaded) |
+| Hardware | [NVIDIA DGX Spark](https://www.nvidia.com/en-us/data-center/dgx-spark/) — GB10 (`sm_121`, 121.6 GiB unified memory, arm64) |
+| [Docker](https://www.docker.com/) image | [`lmsysorg/sglang:dev-cu13-muse-glimmer-15`](https://hub.docker.com/r/lmsysorg/sglang) (`sha256:b3bf08e765265b5e5e49a33d1f04e3d335a04dc5b46076f66043c7ab0383e587`) |
+| Target model | [`meta-models/Muse-Glimmer-1.5-30B-NVFP4`](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4) (rev `10be8b0a`, ~19.8 GB loaded) |
+| Draft model | [`meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant`](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant) (rev `29586efd`, ~2.3 GB loaded) |
 | Full KV pool (`bf16`, `0.70`) | `732,758` tokens (`9.08 GB` K+V) |
 | SWA-2048 KV pool (`bf16`, `0.70`) | `586,206` tokens (`21.80 GB` K+V) |
 | Draft KV pool (`bf16`, `0.70`) | `732,758` tokens (`13.98 GB` K+V) |
@@ -67,7 +67,7 @@ with `0` concurrency errors.
 #    (Skip if already cached — ./start.sh reuses existing HF & Docker caches automatically)
 ./tools/download.sh
 
-# 2. Launch detached (waits for /health; press Ctrl+C anytime to free your terminal)
+# 2. Launch detached (streams live startup logs until ready; Ctrl+C detaches without stopping)
 ./start.sh
 
 # 3. Verify models, coding completion, and Muse tool-calling (stdlib python3 + curl)
@@ -77,18 +77,20 @@ with `0` concurrency errors.
 ./stop.sh
 ```
 
-> **Existing caches are reused automatically:** `./start.sh` checks your local Docker image store and
+> **Existing caches are reused automatically:** `./start.sh` checks your local [Docker](https://www.docker.com/) image store and
 > `~/.cache/huggingface/hub` snapshots before launch. If the image and checkpoints are already installed,
 > nothing is re-downloaded or re-pulled. On a fresh Spark, missing components are fetched automatically.
 
 ### Detached Workflow
 
-The container always starts with `docker run -d`. Pressing **`Ctrl+C`** during the readiness wait or
+The container always starts with `docker run -d`. On interactive terminals, `./start.sh` streams live startup
+logs until `/health` passes and then returns you to your prompt. Pressing **`Ctrl+C`** during startup or
 `./start.sh --follow` only detaches your terminal — the server keeps running in the background.
 
 ```bash
+./start.sh --quiet            # Suppress live startup logs (shows periodic 10s heartbeat instead)
 ./start.sh --no-wait          # Return immediately after launching the container
-./start.sh --follow           # Wait until ready, then tail logs (Ctrl+C detaches)
+./start.sh --follow           # Stream startup logs and keep tailing after ready (Ctrl+C detaches)
 ./start.sh --status           # Check whether the container is running
 docker logs -f sglang_muse_glimmer_15_30b
 ./stop.sh                     # Stop and remove the container
@@ -128,7 +130,7 @@ All defaults live in [`recipe.env`](recipe.env) and support environment or CLI o
 
 ### Unified-Memory Guardrails
 
-DGX Spark shares **121.6 GiB** across CPU OS, GPU weights, KV cache, and CUDA graph buffers (and the container runs
+[NVIDIA DGX Spark](https://www.nvidia.com/en-us/data-center/dgx-spark/) shares **121.6 GiB** across CPU OS, GPU weights, KV cache, and CUDA graph buffers (and the container runs
 with `--ulimit memlock=-1`). Before starting, `./start.sh` checks `free -b` and refuses to launch if:
 
 - `MemAvailable < MIN_FREE_GIB` (default `24 GiB`), or
@@ -141,8 +143,8 @@ intentionally want to bypass the memory guard.
 
 - **Reasoning control:** Reasoning is always enabled on Muse Glimmer 1.5; pass `"reasoning_effort": "low" | "medium" | "high" | "xhigh"` per request.
 - **Parsers:** Both `--reasoning-parser muse` and `--tool-call-parser muse` are enabled by default in `recipe.env`.
-- **Gated checkpoints:** If Hugging Face requires authentication on a fresh machine, export `HF_TOKEN` before running `./tools/download.sh` or `./start.sh` (forwarded automatically into the container).
+- **Gated checkpoints:** If [Hugging Face](https://huggingface.co/) requires authentication on a fresh machine, export `HF_TOKEN` before running `./tools/download.sh` or `./start.sh` (forwarded automatically into the container).
 
 ## License
 
-Apache-2.0 — see [`LICENSE`](LICENSE). Model checkpoints are governed by Meta's model license and usage policy.
+Apache-2.0 — see [`LICENSE`](LICENSE). Model checkpoints are governed by [Meta's model license](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4) and usage policy.

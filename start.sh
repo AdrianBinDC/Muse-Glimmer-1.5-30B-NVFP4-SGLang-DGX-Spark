@@ -24,14 +24,17 @@ Options:
   --quant QUANT        Override QUANT label
   --dry-run            Print resolved docker command and exit
   --no-wait            Start detached and return immediately without polling /health
-  --follow             Wait until ready, then follow logs (Ctrl+C detaches; server stays up)
+  --follow             Stream startup logs and keep tailing after ready (Ctrl+C detaches)
+  --quiet              Suppress live startup log stream (show periodic heartbeat instead)
   --stop               Stop and remove the SGLang container
   --status             Print container status and exit
   --force              Bypass unified-memory headroom guard
   -h, --help           Show this help
 
-The server always runs detached (docker run -d). Press Ctrl+C anytime during startup
-waiting or --follow to free your terminal without stopping the container.
+The server always runs detached (docker run -d). On interactive terminals, ./start.sh
+streams live startup logs until /health passes and then returns to your prompt.
+Press Ctrl+C anytime during startup or --follow to free your terminal without stopping
+the container.
 Stop the model with: ./stop.sh  (or ./start.sh --stop)
 EOF
   exit 0
@@ -40,6 +43,7 @@ EOF
 DRY_RUN=false
 NO_WAIT=false
 FOLLOW=false
+QUIET=false
 FORCE=false
 ACTION="start"
 RECIPE_PATH="${RECIPE_PATH:-$REPO_ROOT/recipe.env}"
@@ -64,6 +68,7 @@ while [[ $# -gt 0 ]]; do
     --dry-run)      DRY_RUN=true; shift ;;
     --no-wait)      NO_WAIT=true; shift ;;
     --follow)       FOLLOW=true; shift ;;
+    --quiet)        QUIET=true; shift ;;
     --stop)         ACTION="stop"; shift ;;
     --status)       ACTION="status"; shift ;;
     --force)        FORCE=true; shift ;;
@@ -273,39 +278,85 @@ if [[ "$NO_WAIT" == true ]]; then
   exit 0
 fi
 
-trap 'echo ""; echo "[detached] Container ${SGLANG_CONTAINER} is still running in the background."; echo "  Logs: docker logs -f ${SGLANG_CONTAINER}"; echo "  Stop: ./stop.sh"; exit 0' INT
+LOG_PID=""
+stop_log_tail() {
+  if [[ -n "$LOG_PID" ]] && kill -0 "$LOG_PID" 2>/dev/null; then
+    kill "$LOG_PID" 2>/dev/null || true
+    wait "$LOG_PID" 2>/dev/null || true
+  fi
+  LOG_PID=""
+}
 
-echo "Waiting for readiness on http://127.0.0.1:${PORT} (timeout ${START_TIMEOUT}s; Ctrl+C detaches without stopping the server)..."
+trap 'stop_log_tail; echo ""; echo "[detached] Container ${SGLANG_CONTAINER} is still running in the background."; echo "  Logs: docker logs -f ${SGLANG_CONTAINER}"; echo "  Stop: ./stop.sh"; exit 0' INT
+trap 'stop_log_tail' EXIT
+
+STREAM_LOGS=false
+if [[ "$QUIET" == false && ( -t 1 || "$FOLLOW" == true ) ]]; then
+  STREAM_LOGS=true
+fi
+
+if [[ "$STREAM_LOGS" == true ]]; then
+  echo "Streaming startup logs (Ctrl+C detaches without stopping the server)..."
+  docker logs -f "$SGLANG_CONTAINER" 2>&1 &
+  LOG_PID=$!
+else
+  echo "Waiting for readiness on http://127.0.0.1:${PORT} (timeout ${START_TIMEOUT}s; Ctrl+C detaches without stopping the server)..."
+fi
+
 DEADLINE_TS="$(awk -v s="$START_TS" -v t="$START_TIMEOUT" 'BEGIN { printf "%.3f", s + t }')"
+LAST_HEARTBEAT=0
 
 while true; do
   if curl -sf "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1 || \
      curl -sf "http://127.0.0.1:${PORT}/v1/models" >/dev/null 2>&1; then
     NOW_TS="$(date +%s.%3N)"
     ELAPSED="$(awk -v n="$NOW_TS" -v s="$START_TS" 'BEGIN { printf "%.1f", n - s }')"
-    echo "READY in ${ELAPSED}s at http://127.0.0.1:${PORT}/v1 (running detached — stop with ./stop.sh)"
+    if [[ "$FOLLOW" == true ]]; then
+      echo ""
+      echo "READY in ${ELAPSED}s at http://127.0.0.1:${PORT}/v1 (following logs; Ctrl+C detaches without stopping the server)"
+      if [[ -n "$LOG_PID" ]] && kill -0 "$LOG_PID" 2>/dev/null; then
+        wait "$LOG_PID" || true
+      else
+        docker logs -f --tail 20 "$SGLANG_CONTAINER" || true
+      fi
+    else
+      stop_log_tail
+      echo ""
+      echo "READY in ${ELAPSED}s at http://127.0.0.1:${PORT}/v1 (running detached — stop with ./stop.sh)"
+    fi
     break
   fi
 
   if ! "$ENGINE_SCRIPT" status >/dev/null 2>&1; then
+    stop_log_tail
     echo "[error] Container ${SGLANG_CONTAINER} exited before becoming ready." >&2
-    echo "--- last 40 lines of docker logs ${SGLANG_CONTAINER} ---" >&2
-    docker logs --tail 40 "$SGLANG_CONTAINER" >&2 || true
+    if [[ "$STREAM_LOGS" == false ]]; then
+      echo "--- last 40 lines of docker logs ${SGLANG_CONTAINER} ---" >&2
+      docker logs --tail 40 "$SGLANG_CONTAINER" >&2 || true
+    fi
     exit 1
   fi
 
   NOW_TS="$(date +%s.%3N)"
   TIMED_OUT="$(awk -v n="$NOW_TS" -v d="$DEADLINE_TS" 'BEGIN { print (n >= d) ? 1 : 0 }')"
   if [[ "$TIMED_OUT" -eq 1 ]]; then
+    stop_log_tail
     echo "[error] Timed out after ${START_TIMEOUT}s waiting for readiness." >&2
-    echo "--- last 40 lines of docker logs ${SGLANG_CONTAINER} ---" >&2
-    docker logs --tail 40 "$SGLANG_CONTAINER" >&2 || true
+    if [[ "$STREAM_LOGS" == false ]]; then
+      echo "--- last 40 lines of docker logs ${SGLANG_CONTAINER} ---" >&2
+      docker logs --tail 40 "$SGLANG_CONTAINER" >&2 || true
+    fi
     exit 1
   fi
+
+  if [[ "$STREAM_LOGS" == false ]]; then
+    ELAPSED_INT="$(awk -v n="$NOW_TS" -v s="$START_TS" 'BEGIN { printf "%d", n - s }')"
+    if (( ELAPSED_INT >= LAST_HEARTBEAT + 10 )); then
+      LAST_HEARTBEAT="$ELAPSED_INT"
+      LAST_LINE="$(docker logs --tail 1 "$SGLANG_CONTAINER" 2>&1 | tr '\r\n' ' ' | cut -c1-120 || true)"
+      echo "[${ELAPSED_INT}s] booting... ${LAST_LINE}"
+    fi
+  fi
+
   sleep 0.5
 done
-
-if [[ "$FOLLOW" == true ]]; then
-  echo "Following logs (Ctrl+C detaches; container stays running)..."
-  docker logs -f --tail 20 "$SGLANG_CONTAINER" || true
-fi
