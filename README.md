@@ -16,10 +16,12 @@ on a single **[NVIDIA DGX Spark](https://www.nvidia.com/en-us/data-center/dgx-sp
 |---|---|
 | Peak multi-stream coding (`C=8`) | **289.8 tok/s** aggregate (**44.9 tok/s** per-stream median, `0` errors) |
 | Single-stream coding (`C=1`) | **53.1 tok/s** (**54.0 tok/s** per-stream median, **177 ms** TTFT) |
-| Long-context prefill (~22.7K tokens) | **1,084.6 tok/s** (needle retrieval **PASS**) |
+| Long-context prefill (~22.7K tokens) | **~2,356 tok/s** steady-state (server-reported, final chunk; needle retrieval **PASS**) |
 | Context & KV pool | **512K** per-request context, **732,758-token** full KV pool (`bf16`) |
 | Warm boot | **121.4 s** (CUDA graphs captured) |
 | Min free unified RAM under load | **23.1 GiB** (`MemAvailable` during full `C=1..8` + 22.7K prefill) |
+
+> Prefill: single-shot end-to-end was 1,084.6 tok/s (`prompt_tokens / TTFT`); per-chunk server throughput ramped 318 → 1,294 → 2,356 tok/s as the first chunk ran cold after the decode sweep.
 
 ## Verified Concurrency Scaling (`C=1` → `C=8`)
 
