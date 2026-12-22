@@ -14,39 +14,40 @@ on a single **[NVIDIA DGX Spark](https://www.nvidia.com/en-us/data-center/dgx-sp
 
 | Metric | Tuned Default (`./start.sh`) |
 |---|---|
-| Peak multi-stream coding (`C=8`) | **289.8 tok/s** aggregate (**44.9 tok/s** per-stream median, `0` errors) |
-| Single-stream coding (`C=1`) | **53.1 tok/s** (**54.0 tok/s** per-stream median, **177 ms** TTFT) |
-| Long-context prefill (~22.7K tokens) | **~2,356 tok/s** steady-state (server-reported, final chunk; needle retrieval **PASS**) |
-| Context & KV pool | **512K** per-request context, **732,758-token** full KV pool (`bf16`) |
-| Warm boot | **121.4 s** (CUDA graphs captured) |
-| Min free unified RAM under load | **23.1 GiB** (`MemAvailable` during full `C=1..8` + 22.7K prefill) |
+| Peak multi-stream coding (`C=8`) | **319.5 tok/s** aggregate (**45.1 tok/s** per-stream median, `0` errors) |
+| Single-stream coding (`C=1`) | **51.3 tok/s** (**52.1 tok/s** per-stream median, **176 ms** TTFT) |
+| Long-context prefill (~22.7K tokens) | **~2,363 tok/s** steady-state (server-reported, final chunk; needle retrieval **PASS**) |
+| Context & KV pool | **1M** (`1048576`) per-request context, **707,190-token** full KV pool (`bf16`) |
+| Warm boot | **123.3 s** (CUDA graphs captured) |
+| Min free unified RAM under load | **21.0 GiB** (`MemAvailable` during full `C=1..8` + 22.7K prefill) |
 
-> Prefill: single-shot end-to-end was 1,084.6 tok/s (`prompt_tokens / TTFT`); per-chunk server throughput ramped 318 → 1,294 → 2,356 tok/s as the first chunk ran cold after the decode sweep.
+> Prefill: single-shot end-to-end was 1,066.8 tok/s (`prompt_tokens / TTFT`); per-chunk server throughput ramped 331 → 1,291 → **2,363 tok/s** as the first chunk ran cold after the decode sweep.
 
 ## Verified Concurrency Scaling (`C=1` → `C=8`)
 
 Measured against the shipped default recipe (`DFLASH`, `draft_tokens=8`, `bf16` KV cache, [`flashinfer`](https://github.com/flashinfer-ai/flashinfer) attention,
-`CTX_SIZE=524288`, `PARALLEL=8`, `SGLANG_MEM_FRACTION=0.70`) on coding prompts with 512 output tokens per request,
+`CTX_SIZE=1048576`, `PARALLEL=8`, `SGLANG_MEM_FRACTION=0.70`) on coding prompts with 512 output tokens per request,
 `reasoning_effort="low"`, and `temperature=0.0`:
 
 | Concurrency | Aggregate Out (tok/s) | Per-Stream Median (tok/s) | TTFT Median (ms) | Wall Time (s) | Errors | Min Free RAM (GiB) |
 |---|---:|---:|---:|---:|---:|---:|
-| `C=1` | **53.1** | 54.0 | 177 | 9.64 | 0 | 25.3 |
-| `C=2` | **98.0** | 50.4 | 262 | 10.44 | 0 | 25.3 |
-| `C=4` | **187.0** | 49.0 | 256 | 10.95 | 0 | 25.3 |
-| `C=8` | **289.8** | 44.9 | 337 | 14.13 | 0 | 25.3 |
+| `C=1` | **51.3** | 52.1 | 176 | 10.0 | 0 | 24.1 |
+| `C=2` | **93.9** | 48.4 | 261 | 10.9 | 0 | 24.2 |
+| `C=4` | **162.7** | 46.5 | 254 | 12.6 | 0 | 24.1 |
+| `C=8` | **319.5** | 45.1 | 416 | 12.8 | 0 | 24.1 |
 
 ```mermaid
 xychart-beta
   title "Muse Glimmer 1.5 30B NVFP4 Aggregate Coding Throughput (tok/s)"
   x-axis ["C=1", "C=2", "C=4", "C=8"]
-  y-axis "Aggregate Output (tok/s)" 0 --> 320
-  bar [53.1, 98.0, 187.0, 289.8]
+  y-axis "Aggregate Output (tok/s)" 0 --> 350
+  bar [51.3, 93.9, 162.7, 319.5]
 ```
 
 **Why these defaults:** On [DGX Spark](https://www.nvidia.com/en-us/data-center/dgx-spark/)'s 272 GB/s unified memory, reducing DFlash-2 draft tokens from `16` to `8`
-raised peak multi-stream throughput from `225.0` to **`289.8 tok/s` (+29%)** by cutting wasted verification work
-under batched concurrency, while `bf16` KV cache and the default [`flashinfer`](https://github.com/flashinfer-ai/flashinfer) attention backend outperformed
+and unlocking the full `1M` context (`CTX_SIZE=1048576`, default SWA split) raised peak multi-stream throughput
+from `225.0` to **`319.5 tok/s` (+42%)** by cutting wasted verification work under batched concurrency, while `bf16`
+KV cache and the default [`flashinfer`](https://github.com/flashinfer-ai/flashinfer) attention backend outperformed
 both [`triton`](https://github.com/openai/triton) and `fp8_e4m3` KV on GB10 (`sm_121`). Logic, tool-calling, and 22.7K-token needle retrieval all passed
 with `0` concurrency errors.
 
@@ -58,9 +59,9 @@ with `0` concurrency errors.
 | [Docker](https://www.docker.com/) image | [`lmsysorg/sglang:dev-cu13-muse-glimmer-15`](https://hub.docker.com/r/lmsysorg/sglang) (`sha256:b3bf08e765265b5e5e49a33d1f04e3d335a04dc5b46076f66043c7ab0383e587`) |
 | Target model | [`meta-models/Muse-Glimmer-1.5-30B-NVFP4`](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4) (rev `10be8b0a`, ~19.8 GB loaded) |
 | Draft model | [`meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant`](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant) (rev `29586efd`, ~2.3 GB loaded) |
-| Full KV pool (`bf16`, `0.70`) | `732,758` tokens (`9.08 GB` K+V) |
-| SWA-2048 KV pool (`bf16`, `0.70`) | `586,206` tokens (`21.80 GB` K+V) |
-| Draft KV pool (`bf16`, `0.70`) | `732,758` tokens (`13.98 GB` K+V) |
+| Full KV pool (`bf16`, `0.70`) | `707,190` tokens (`8.76 GB` K+V) |
+| SWA-2048 KV pool (`bf16`, `0.70`) | `565,752` tokens (`21.04 GB` K+V) |
+| Draft KV pool (`bf16`, `0.70`) | `707,190` tokens (`13.48 GB` K+V) |
 
 ## Quickstart
 
@@ -118,9 +119,10 @@ All defaults live in [`recipe.env`](recipe.env) and support environment or CLI o
 
 | Profile | `--context-length` | `--max-running-requests` | `--mem-fraction-static` | Notes |
 |---|---:|---:|---:|---|
-| `balanced` *(default)* | `524288` | `8` | `0.70` | Tuned multi-stream coding default |
+| *(default `recipe.env`)* | `1048576` | `8` | `0.70` | Tuned 1M-context multi-stream coding default |
+| `balanced` | `524288` | `8` | `0.70` | 512K context cap |
 | `fast` | `131072` | `8` | `0.65` | Lower RAM footprint for shared hosts |
-| `long` | `1048576` | `2` | `0.78` | Full 1M context (`--swa-full-tokens-ratio 0.25`) |
+| `long` | `1048576` | `2` | `0.78` | 1M context with larger KV slice (`--swa-full-tokens-ratio 0.25`) |
 
 ```bash
 ./start.sh --dry-run                                        # Preview exact docker command
