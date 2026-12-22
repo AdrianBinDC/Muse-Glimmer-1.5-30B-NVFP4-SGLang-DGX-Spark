@@ -44,7 +44,7 @@ xychart-beta
   bar [53.1, 98.0, 187.0, 289.8]
 ```
 
-**Why these defaults:** On [DGX Spark](https://www.nvidia.com/en-us/data-center/dgx-spark/)'s ~230 GB/s unified memory, reducing DFlash-2 draft tokens from `16` to `8`
+**Why these defaults:** On [DGX Spark](https://www.nvidia.com/en-us/data-center/dgx-spark/)'s 272 GB/s unified memory, reducing DFlash-2 draft tokens from `16` to `8`
 raised peak multi-stream throughput from `225.0` to **`289.8 tok/s` (+29%)** by cutting wasted verification work
 under batched concurrency, while `bf16` KV cache and the default [`flashinfer`](https://github.com/flashinfer-ai/flashinfer) attention backend outperformed
 both [`triton`](https://github.com/openai/triton) and `fp8_e4m3` KV on GB10 (`sm_121`). Logic, tool-calling, and 22.7K-token needle retrieval all passed
